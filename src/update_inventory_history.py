@@ -270,6 +270,8 @@ def main():
                         default=date.today())
     parser.add_argument("--account", action="append", help="only this account")
     parser.add_argument("--dry-run", action="store_true", help="download only, no upload")
+    parser.add_argument("--show", action="store_true",
+                        help="open a visible browser window (needs a screen)")
     parser.add_argument("--force", action="store_true",
                         help="download again even if done.log lists the date")
     parser.add_argument("--allow-missing-columns", action="store_true",
@@ -291,7 +293,7 @@ def main():
         done = set(DONE_LOG.read_text(encoding="utf-8").splitlines())
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = p.chromium.launch(headless=not args.show)
         page = browser.new_page(accept_downloads=True, viewport={"width": 1600, "height": 900})
         log_in(page, env)
 

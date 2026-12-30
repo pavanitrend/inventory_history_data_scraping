@@ -58,6 +58,7 @@ uv run src/update_inventory_history.py
 | `--to YYYY-MM-DD` | Last date (default today); dates run newest first |
 | `--account NAME` | Only this account; can be repeated |
 | `--dry-run` | Download and check, no upload |
+| `--show` | Open a visible browser window; by default it runs in the background |
 | `--force` | Download again even if `done.log` lists the date |
 | `--allow-missing-columns` | Upload even if FNSKU, reserved or sent-to-FBA is absent |
 
@@ -89,5 +90,5 @@ the date again. A dry run keeps its files.
 
 - The page and a screenshot are saved in `debug/`, and the error is written to `logs/cron.log`.
   They can contain account data, so do not share them publicly.
-- A captcha or 2FA code can be completed by hand in the browser window (3 minutes).
+- For a captcha or 2FA code, run with `--show` and complete it in the browser window (3 minutes).
 - A "has no column for" message lists the headers the report actually has.
