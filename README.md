@@ -34,7 +34,7 @@ top-right account menu shows them. The default is
 
 ## Usage
 
-Load today only, for every account:
+Load today and yesterday, for every account:
 
 ```
 uv run run.py
