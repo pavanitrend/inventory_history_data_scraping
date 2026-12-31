@@ -30,7 +30,8 @@ POWERBI_DB_NAME=powerbidb
 
 `SELLERBOARD_ACCOUNTS=name1,name2` is optional. Use the names exactly as the
 top-right account menu shows them. The default is
-`premiumcarproduct@gmail.com,Uk-AMZ`, processed in that order.
+`premiumcarproduct@gmail.com,Uk-AMZ,NexSeller`, processed in that order.
+`NexSeller` rows get `brand_code` `Mr.cotton`, the others `Econour`.
 
 ## Usage
 
@@ -78,7 +79,7 @@ To only log in and open the report: `uv run src/login.py`
 1. Logs in with "Keep me logged in" ticked.
 2. Switches to each account and opens Reports > Stock history report.
 3. Picks each date and downloads the CSV file to `downloads/<account>/`.
-4. Adds rows (with `brand_code` set to `Econour`) whose SKU and marketplace are not yet stored for that date, and
+4. Adds rows (with the account's `brand_code`) whose SKU and marketplace are not yet stored for that date, and
    updates stored rows whose values have changed.
 
 Rows are never deleted. Each downloaded file is deleted once

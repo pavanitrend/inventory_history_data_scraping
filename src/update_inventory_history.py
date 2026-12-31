@@ -14,6 +14,7 @@ import argparse
 import csv
 import io
 import re
+import sys
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import parse_qsl, urlencode
@@ -25,12 +26,16 @@ from login import (REPORTS_URL, ROOT, load_env, log, log_in, open_stock_report,
                    require, run)
 
 TABLE = "inventory_history_data"
-BRAND_CODE = "Econour"  # written to brand_code on every new row
 DOWNLOADS = ROOT / "downloads"
 DONE_LOG = DOWNLOADS / "done.log"  # one "account<TAB>date" line per finished date
 START_DATE = date(2026, 1, 1)
-# Names exactly as in the top-right account menu, processed in this order.
-ACCOUNTS = ["premiumcarproduct@gmail.com", "Uk-AMZ"]
+# Account names exactly as in the top-right account menu, processed in this order,
+# each with the brand_code of its rows.
+ACCOUNTS = {
+    "premiumcarproduct@gmail.com": "Econour",
+    "Uk-AMZ": "Econour",
+    "NexSeller": "Mr.cotton",
+}
 HEADER_HEIGHT = 90  # pixels; separates the header name from the menu entries
 
 # Table column -> report header, lower-cased with spaces and symbols removed.
@@ -64,18 +69,21 @@ def blank_to_none(value):
     return None if value == "" else value
 
 
-def upload(db, day, rows):
+def upload(db, day, rows, brand):
     """Add new rows for this date and update the stored ones whose values changed.
 
     A row is the same row when its date, SKU and marketplace match, so loading a
     date again never adds it twice. SKUs are compared with their capital letters:
-    "Abc" and "ABC" are different products. Returns (rows added, rows updated).
+    "Abc" and "ABC" are different products. Only rows of the same brand_code are
+    compared, so one brand never overwrites another.
+    Returns (rows added, rows updated).
     """
     values = [c for c in [*REQUIRED, *OPTIONAL] if c not in ("sku", "marketplace")]
     try:
         with db.cursor() as cur:
             names = ", ".join(f"`{c}`" for c in ["id", "sku", "marketplace", *values])
-            cur.execute(f"SELECT {names} FROM {TABLE} WHERE `date` = %s", (day,))
+            cur.execute(f"SELECT {names} FROM {TABLE} WHERE `date` = %s AND brand_code = %s",
+                        (day, brand))
             stored = {}
             for row_id, sku, marketplace, *old in cur.fetchall():
                 key = (str(sku), str(marketplace).lower())
@@ -112,7 +120,7 @@ def upload(db, day, rows):
 
             if new:
                 columns = ["date", "brand_code", *REQUIRED, *OPTIONAL]
-                records = [[day, BRAND_CODE] + [row.get(c) for c in columns[2:]]
+                records = [[day, brand] + [row.get(c) for c in columns[2:]]
                            for row in new]
 
                 cur.execute(f"SHOW COLUMNS FROM {TABLE} LIKE 'id'")
@@ -296,7 +304,10 @@ def main():
     env = load_env()
     require(env, "SB_EMAIL", "SB_PASSWORD")
     from_env = [a.strip() for a in env.get("SELLERBOARD_ACCOUNTS", "").split(",") if a.strip()]
-    accounts = args.account or from_env or ACCOUNTS
+    accounts = args.account or from_env or list(ACCOUNTS)
+    unknown = [a for a in accounts if a not in ACCOUNTS]
+    if unknown:
+        sys.exit(f"Unknown account: {', '.join(unknown)}. Known: {', '.join(ACCOUNTS)}")
     # Newest first: from the end date back to the start date.
     days = [args.end - timedelta(days=i) for i in range((args.end - args.start).days + 1)]
     log.info(f"{len(days)} date(s) x {len(accounts)} account(s): {', '.join(accounts)}")
@@ -332,7 +343,7 @@ def main():
                         log.info(f"{day}: {len(rows)} rows (dry run), first: {rows[0]}")
                     else:
                         with connect(env) as db:
-                            added, updated = upload(db, day, rows)
+                            added, updated = upload(db, day, rows, ACCOUNTS[account])
                             log.info(f"{day}: added {added}, updated {updated}, "
                                      f"of {len(rows)} rows")
                     if not args.dry_run:
