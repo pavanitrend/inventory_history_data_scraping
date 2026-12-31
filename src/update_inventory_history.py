@@ -25,6 +25,7 @@ from login import (REPORTS_URL, ROOT, load_env, log, log_in, open_stock_report,
                    require, run)
 
 TABLE = "inventory_history_data"
+BRAND_CODE = "Econour"  # written to brand_code on every new row
 DOWNLOADS = ROOT / "downloads"
 DONE_LOG = DOWNLOADS / "done.log"  # one "account<TAB>date" line per finished date
 START_DATE = date(2026, 1, 1)
@@ -67,7 +68,8 @@ def upload(db, day, rows):
     """Add new rows for this date and update the stored ones whose values changed.
 
     A row is the same row when its date, SKU and marketplace match, so loading a
-    date again never adds it twice. Returns (rows added, rows updated).
+    date again never adds it twice. SKUs are compared with their capital letters:
+    "Abc" and "ABC" are different products. Returns (rows added, rows updated).
     """
     values = [c for c in [*REQUIRED, *OPTIONAL] if c not in ("sku", "marketplace")]
     try:
@@ -76,20 +78,32 @@ def upload(db, day, rows):
             cur.execute(f"SELECT {names} FROM {TABLE} WHERE `date` = %s", (day,))
             stored = {}
             for row_id, sku, marketplace, *old in cur.fetchall():
-                key = (str(sku).lower(), str(marketplace).lower())
+                key = (str(sku), str(marketplace).lower())
                 stored.setdefault(key, []).append((row_id, dict(zip(values, old))))
 
-            new, changed = [], []
+            # Pair each report row with one stored row. A SKU can be listed twice,
+            # with and without an FNSKU, so rows with the same FNSKU pair first.
+            pairs, waiting, new, changed = [], [], [], []
             for row in rows:
-                key = (str(row["sku"]).lower(), str(row["marketplace"]).lower())
-                if key not in stored:
+                key = (str(row["sku"]), str(row["marketplace"]).lower())
+                candidates = stored.get(key, [])
+                for i, (_, old) in enumerate(candidates):
+                    if blank_to_none(old["fnsku"]) == blank_to_none(row.get("fnsku")):
+                        pairs.append((row, candidates.pop(i)))
+                        break
+                else:
+                    waiting.append((key, row))
+            for key, row in waiting:
+                if stored.get(key):
+                    pairs.append((row, stored[key].pop(0)))
+                else:
                     new.append(row)
-                    continue
-                for row_id, old in stored[key]:
-                    # A column the report does not have keeps its stored value.
-                    if any(c in row and blank_to_none(row[c]) != blank_to_none(old[c])
-                           for c in values):
-                        changed.append((row_id, {c: row[c] for c in values if c in row}))
+
+            for row, (row_id, old) in pairs:
+                # A column the report does not have keeps its stored value.
+                if any(c in row and blank_to_none(row[c]) != blank_to_none(old[c])
+                       for c in values):
+                    changed.append((row_id, {c: row[c] for c in values if c in row}))
 
             for row_id, fields in changed:
                 assignments = ", ".join(f"`{c}` = %s" for c in fields)
@@ -97,8 +111,9 @@ def upload(db, day, rows):
                             (*fields.values(), row_id))
 
             if new:
-                columns = ["date", *REQUIRED, *OPTIONAL]
-                records = [[day] + [row.get(c) for c in columns[1:]] for row in new]
+                columns = ["date", "brand_code", *REQUIRED, *OPTIONAL]
+                records = [[day, BRAND_CODE] + [row.get(c) for c in columns[2:]]
+                           for row in new]
 
                 cur.execute(f"SHOW COLUMNS FROM {TABLE} LIKE 'id'")
                 if "auto_increment" not in cur.fetchone()[5]:
